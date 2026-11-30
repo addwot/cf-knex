@@ -14,7 +14,7 @@ import { CfKnexError } from '../../src/core/errors'
 // throw "Migrator is not a constructor" the instant it's accessed, because
 // `const { Migrator } = require(noop)` destructures `undefined` off a bare
 // function. It does not: the tests below run the real classes. This is
-// specific to `@cloudflare/vitest-pool-workers`' own module resolution --
+// specific to `@cloudflare/vitest-plugin`' own module resolution --
 // this project's vitest.config.ts documents that this pool uses a different
 // bundler from the one `wrangler` itself builds a Worker with, and the two
 // have disagreed before. `wrangler deploy --dry-run`'s esbuild step does
@@ -108,7 +108,7 @@ test('db.migrate.latest() with a filesystem-free migrationSource rejects with th
 // before rethrowing, and that call reads `color.yellow` off `colorette` as a
 // plain function argument -- evaluated unconditionally, before the logger
 // ever checks whether a caller-supplied `warn` override applies -- and
-// `colorette` fails to resolve under this project's vitest-pool-workers
+// `colorette` fails to resolve under this project's vitest-plugin
 // harness. So `db.migrate.rollback()` here always rejects with the same
 // generic `TypeError: Cannot read properties of undefined (reading
 // 'yellow')`, no matter what actually made the lock acquisition fail

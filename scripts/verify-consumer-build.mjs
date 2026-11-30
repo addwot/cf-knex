@@ -5,7 +5,7 @@
 // every published entry point.
 //
 // This exists because neither test suite in this repo catches a bundling
-// defect: vitest-pool-workers and Node's own module resolution both treat
+// defect: vitest-plugin and Node's own module resolution both treat
 // `require()` as lazy, so a literal `require('some/optional/dep')` buried
 // inside a dependency only fails here, where esbuild (via wrangler) walks
 // and resolves that call statically at build time regardless of whether
@@ -47,7 +47,7 @@ const ENTRIES = [
 // Migrator.js` and `./lib/migrations/seed/Seeder.js` to `./lib/util/noop.js`.
 // Whether a given bundler honours that is not a detail — it decides whether
 // `db.migrate` works or throws in a deployed Worker, and this repo's two test
-// pools cannot answer it: @cloudflare/vitest-pool-workers ignores the browser
+// pools cannot answer it: @cloudflare/vitest-plugin ignores the browser
 // field and loads the real classes, so every in-repo test sees the opposite of
 // what ships. This check reads the answer off the bundle wrangler actually
 // emits.

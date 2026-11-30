@@ -26,7 +26,7 @@ if (process.env.POSTGRES_URL) {
 }
 
 // A real `Hyperdrive` binding exists only inside workerd, and `pg` loads only
-// in plain Node (@cloudflare/vitest-pool-workers cannot import it — see the
+// in plain Node (@cloudflare/vitest-plugin cannot import it — see the
 // project-split comment in vitest.config.ts), so the two never meet inside
 // this test pool and there is no way to exercise the adapter's `hyperdrive`
 // branch here against a real binding. The real binding, reached through

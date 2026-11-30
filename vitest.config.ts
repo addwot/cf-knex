@@ -1,4 +1,4 @@
-import { cloudflareTest } from '@cloudflare/vitest-pool-workers'
+import { cloudflareTest } from '@cloudflare/vitest-plugin'
 import { defineConfig } from 'vitest/config'
 import { HOOK_TIMEOUT_MS } from './test/support/stall'
 
@@ -15,7 +15,7 @@ try {
   // No `.env` — normal in CI and a fresh clone.
 }
 
-// Three projects. `workers`/`node` split because @cloudflare/vitest-pool-workers
+// Three projects. `workers`/`node` split because @cloudflare/vitest-plugin
 // cannot import `mysql2` or `pg` at all — both are CJS packages with dual
 // ESM/CJS exports maps and bare Node-builtin requires the pool's module
 // loader can't resolve. `workers` runs inside workerd for anything that

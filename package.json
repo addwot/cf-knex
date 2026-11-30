@@ -133,11 +133,11 @@
     "check:package": "publint && attw --pack ."
   },
   "peerDependencies": {
+    "@libsql/client": ">=0.14.0",
+    "@tidbcloud/serverless": ">=0.2.0",
     "knex": "^3.1.0",
     "mysql2": ">=3.9.0",
-    "pg": ">=8.11.0",
-    "@tidbcloud/serverless": ">=0.2.0",
-    "@libsql/client": ">=0.14.0"
+    "pg": ">=8.11.0"
   },
   "peerDependenciesMeta": {
     "mysql2": {
@@ -156,22 +156,22 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
     "@changesets/cli": "2.31.1",
-    "@eslint/js": "9.39.0",
-    "eslint": "9.39.0",
-    "typescript-eslint": "8.47.0",
-    "@size-limit/preset-small-lib": "11.2.0",
-    "size-limit": "11.2.0",
-    "@cloudflare/vitest-pool-workers": "0.20.1",
-    "@cloudflare/workers-types": "5.20260804.1",
+    "@cloudflare/vitest-plugin": "1.10.1",
+    "@cloudflare/workers-types": "5.20261129.1",
+    "@eslint/js": "9.39.5",
     "@libsql/client": "0.17.4",
+    "@size-limit/preset-small-lib": "11.2.0",
     "@tidbcloud/serverless": "0.3.0",
+    "eslint": "9.39.5",
     "knex": "3.3.0",
     "mysql2": "3.23.2",
     "pg": "8.22.0",
     "publint": "0.3.23",
+    "size-limit": "11.2.0",
     "tsup": "8.5.1",
     "typescript": "5.9.3",
-    "vitest": "4.1.10",
-    "wrangler": "4.118.0"
+    "typescript-eslint": "8.74.0",
+    "vitest": "4.1.12",
+    "wrangler": "4.169.1"
   }
 }

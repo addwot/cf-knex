@@ -220,7 +220,7 @@ test('destroy() rolls back a transaction still open on an un-released handle bef
 
 test('acquire() loads @libsql/client and returns a usable handle inside workerd, with no network I/O', async () => {
   // The only test in this file that exercises the real dynamic
-  // import('@libsql/client') inside vitest-pool-workers rather than handing
+  // import('@libsql/client') inside vitest-plugin rather than handing
   // execute() a hand-made fake -- proof the package (and this adapter's
   // dynamic import of it) actually loads inside workerd at all. The fetch
   // stub below asserts the "no network I/O" claim directly rather than just

@@ -128,6 +128,16 @@ const db = createClient({ url: env.TURSO_URL, authToken: env.TURSO_AUTH_TOKEN })
 const [id] = await db('posts').insert({ title: 'hello' })
 ```
 
+### TLS on a direct Postgres URL
+
+Write `?sslmode=verify-full` on a direct Postgres URL, not `?sslmode=require`. The URL goes
+to `pg` unchanged, and `pg` 8 treats `require` as an alias for `verify-full` but warns that
+`pg` 9 will switch to libpq's meaning — encrypt, but skip certificate verification. Writing
+`verify-full` keeps the certificate check on either major. A URL with no `sslmode` and no
+`connection.ssl` connects in plaintext. Neon's dashboard hands out `sslmode=require`
+strings; change them before they become a secret. Through Hyperdrive, the binding's
+connection string is local to the Worker and Hyperdrive owns TLS to the origin.
+
 ### Postgres through Hyperdrive
 
 ```ts
@@ -504,7 +514,7 @@ The two "Hyperdrive-shaped config" rows use `localConnectionString`: the binding
 connected straight to Docker. They prove the code path, not the product — the last row is
 a real Hyperdrive configuration, driven from a Worker.
 
-`mysql2` and `pg` suites run under Node because `@cloudflare/vitest-pool-workers` cannot
+`mysql2` and `pg` suites run under Node because `@cloudflare/vitest-plugin` cannot
 import either package, a limitation of that test pool rather than of Workers; their
 behaviour on workerd was checked separately with `wrangler dev` against a live MySQL. D1,
 libsql and TiDB over HTTP are exercised inside workerd, and every entry point is built
