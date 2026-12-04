@@ -1,4 +1,4 @@
-import { CfKnexError } from '../core/errors'
+import { CfKnexError, urlErrorReason } from '../core/errors'
 import type { Credentials, DriverAdapter, RawResult } from '../core/types'
 import type { Connection, ConnectionOptions, FieldPacket, QueryResult, QueryValues } from 'mysql2/promise'
 
@@ -83,9 +83,13 @@ export function createMysql2Adapter(opts: Mysql2AdapterOptions): DriverAdapter {
       } catch {
         throw CfKnexError.missingDriver('mysql2')
       }
-      const conn = await mysql.createConnection(config).catch((err: unknown) => {
-        throw ensureMessage(err)
-      })
+      let conn: Connection
+      try {
+        conn = await mysql.createConnection(config)
+      } catch (err) {
+        const reason = urlErrorReason(err)
+        throw reason === undefined ? ensureMessage(err) : CfKnexError.invalidUrl('mysql2', reason)
+      }
       open.add(conn)
       ;(conn as unknown as Mysql2ConnectionShim).on('error', () => dead.add(conn))
       return conn

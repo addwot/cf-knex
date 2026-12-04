@@ -22,6 +22,8 @@ export function inferDriver(config: ClientConfig): DriverName {
     )
   }
 
+  if (!Object.hasOwn(VALID, config.engine)) throw CfKnexError.invalidEngine()
+
   const driver = config.driver ?? infer(config)
 
   if (!VALID[config.engine].includes(driver)) {
@@ -52,7 +54,7 @@ function infer(config: ClientConfig): DriverName {
     if (scheme === 'mysql' || scheme === 'postgres' || scheme === 'postgresql') {
       throw new CfKnexError(
         'UNKNOWN_DRIVER',
-        `authToken was supplied together with a '${scheme}://' url ('${redact(url)}') — libsql needs a 'libsql://' or 'https://' url`,
+        `authToken was supplied together with a '${scheme}://' url — libsql needs a 'libsql://' or 'https://' url`,
       )
     }
     return 'libsql'
@@ -62,7 +64,10 @@ function infer(config: ClientConfig): DriverName {
   if (scheme === 'mysql') return 'mysql2'
   if (scheme === 'postgres' || scheme === 'postgresql') return 'pg'
 
-  throw new CfKnexError('UNKNOWN_DRIVER', `cannot infer a driver from url '${redact(url)}' — set driver explicitly`)
+  throw new CfKnexError(
+    'UNKNOWN_DRIVER',
+    `cannot infer a driver from ${scheme ? `a '${scheme}://' url` : 'a url with no recognisable scheme'} — set driver explicitly`,
+  )
 }
 
 export function isD1Binding(binding: unknown): binding is { prepare: (...args: never[]) => unknown } {
@@ -80,10 +85,4 @@ function hostOf(url: string): string {
 function schemeOf(url: string): string {
   const match = /^([a-z][a-z0-9+.-]*):\/\//i.exec(url)
   return match ? (match[1] ?? '').toLowerCase() : ''
-}
-
-function redact(url: string): string {
-  return url
-    .replace(/^([a-z][a-z0-9+.-]*:)?(\/\/)?(?:[^/@]*@)+/i, (_m, scheme, slashes) => `${scheme ?? ''}${slashes ?? ''}***@`)
-    .replace(/([?&][^=&]*=)[^&]*/g, '$1***')
 }

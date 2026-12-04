@@ -98,58 +98,47 @@ test('rejects a binding that is present but not D1-shaped', () => {
   expect(err.message).toMatch(/prepare/)
 })
 
-// redact() (the string masking that keeps a password out of the
-// UNKNOWN_DRIVER message below) is module-private, so it's exercised here
-// through the real call site rather than as a unit in isolation — that's
-// also the path an actual leak would reach a user through. Each case below
-// is a distinct failure mode of an earlier, less careful version of that
-// regex.
-test.each<[string, string, string]>([
-  ['masks simple authority userinfo', 'oracle://u:p@h:3306/db', 'oracle://***@h:3306/db'],
-  // The host stays visible here: with no userinfo present, nothing in the
-  // authority is masked, so a query `@` is not mistaken for a userinfo
-  // boundary. (The query *value* is masked for a separate reason — see the
-  // authToken cases below.)
-  ['leaves the authority intact when there is no userinfo', 'oracle://h.example.com/db?t=a@b', 'oracle://h.example.com/db?t=***'],
-  ['masks a password containing a literal @ in full, not just up to the first @', 'oracle://u:p@ss@h/db', 'oracle://***@h/db'],
-  [
-    'masks an @-containing password without letting a later query @ extend the userinfo match',
-    'oracle://u:p@ss@h/db?note=a@b',
-    'oracle://***@h/db?note=***',
-  ],
-  // A malformed url — e.g. a template literal that lost its protocol prefix
-  // — is exactly the caller mistake that lands here, and the anchor on
-  // `scheme://` must not treat "no scheme" as "nothing to redact".
-  ['masks a password on a protocol-relative url (no scheme)', '//u:pASSWORD@h/db', '//***@h/db'],
-  ['masks a password on a fully schemeless url (no scheme, no //)', 'u:pASSWORD@h/db', 'u:***@h/db'],
-  // A libsql/Turso url carries its bearer token in the query and has no
-  // userinfo at all, so userinfo masking alone leaves it entirely in the
-  // clear. This is the exact url a Turso user reaches this message with:
-  // an `https://` host that is neither libsql-schemed nor tidbcloud, with
-  // no `driver` set.
-  ['masks an authToken carried in the query string', 'https://db-org.turso.io/?authToken=eyJhbGciOi.SECRET', 'https://db-org.turso.io/?authToken=***'],
-  [
-    'masks every query value, not only the first',
-    'https://h/?authToken=SECRET1&password=SECRET2',
-    'https://h/?authToken=***&password=***',
-  ],
-  // Not a name blocklist: a credential under an unremarkable parameter name
-  // is masked exactly the same way.
-  ['masks a query value whose parameter name looks harmless', 'https://h/?t=SECRET', 'https://h/?t=***'],
-])('redact %s', (_name, url, redacted) => {
+// A URL that cannot be routed is a caller mistake, and that is exactly when its shape is least
+// predictable, so the message names the scheme and nothing else of it. Each case is a shape that
+// an earlier regex-based mask let through, or one it had to special-case.
+test.each<[string, string]>([
+  ['userinfo', 'oracle://u:pSECRET@h:3306/db'],
+  ['a password containing @', 'oracle://u:p@SECRET@h/db'],
+  ['a password containing a raw /', 'oracle://u:p/SECRET@h/db'],
+  ['a token in the query', 'https://db-org.turso.io/?authToken=eyJhbGciOi.SECRET'],
+  ['every query value', 'https://h/?a=SECRET1&b=SECRET2'],
+  ['a token in the fragment', 'https://h/db#authToken=SECRET'],
+  ['a jdbc: prefix', 'jdbc:oracle://u:SECRET@h/db'],
+  ['leading whitespace', ' oracle://u:SECRET@h/db'],
+  ['no scheme at all', 'u:SECRET@h/db'],
+  ['a protocol-relative url', '//u:SECRET@h/db'],
+])('an unroutable url with %s leaves no trace of the secret', (_name, url) => {
   const err = catchCfKnexError(() => inferDriver({ engine: 'mysql', url }))
   expect(err.code).toBe('UNKNOWN_DRIVER')
-  expect(err.message).toContain(redacted)
+  expect(err.message).not.toMatch(/SECRET/)
+  expect(err.message).not.toMatch(/eyJ/)
 })
 
-// The assertion above is `toContain(redacted)`, which a message that also
-// carried the raw secret somewhere else would still satisfy. These check the
-// other half: the secret is absent from the whole message.
-test.each<string>([
-  'https://db-org.turso.io/?authToken=eyJhbGciOi.SECRET',
-  'https://h/?authToken=SECRET1&password=SECRET2',
-  'oracle://u:pSECRET@h/db',
-])('redact leaves no trace of the secret in %s', (url) => {
-  const err = catchCfKnexError(() => inferDriver({ engine: 'mysql', url }))
+test('an unroutable url is identified by its scheme alone', () => {
+  const err = catchCfKnexError(() => inferDriver({ engine: 'mysql', url: 'oracle://u:p@db.example.com/db' }))
+  expect(err.message).toContain("'oracle://'")
+  expect(err.message).not.toContain('db.example.com')
+})
+
+test('authToken with a mysql url names the scheme and never the url', () => {
+  const err = catchCfKnexError(() =>
+    inferDriver({ engine: 'mysql', url: 'mysql://u:pSECRET@h/db', authToken: 'tok' } as never),
+  )
+  expect(err.code).toBe('UNKNOWN_DRIVER')
+  expect(err.message).toContain("'mysql://'")
   expect(err.message).not.toMatch(/SECRET/)
+})
+
+test.each<[string, unknown]>([
+  ['missing', undefined],
+  ['not one of the three', 'tidb'],
+])('an engine that is %s is a CfKnexError, not a TypeError', (_name, engine) => {
+  const err = catchCfKnexError(() => inferDriver({ engine, url: 'mysql://u:p@h/db' } as never))
+  expect(err.code).toBe('INVALID_ENGINE')
+  expect(err.message).toContain("'mysql', 'postgres' or 'sqlite'")
 })

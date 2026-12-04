@@ -1,4 +1,4 @@
-import { CfKnexError } from '../core/errors'
+import { CfKnexError, urlErrorReason } from '../core/errors'
 import type { DriverAdapter, RawResult } from '../core/types'
 import type { Client, InArgs, IntMode, ResultSet, Transaction, TransactionMode } from '@libsql/client'
 
@@ -30,7 +30,13 @@ export function createLibsqlAdapter(opts: LibsqlAdapterOptions): DriverAdapter {
       } catch {
         throw CfKnexError.missingDriver('@libsql/client')
       }
-      const client = mod.createClient({ url: opts.url, authToken: opts.authToken, intMode: opts.intMode })
+      let client: Client
+      try {
+        client = mod.createClient({ url: opts.url, authToken: opts.authToken, intMode: opts.intMode })
+      } catch (err) {
+        const reason = urlErrorReason(err)
+        throw reason === undefined ? err : CfKnexError.invalidUrl('libsql', reason)
+      }
       open.add(client)
       return client
     },

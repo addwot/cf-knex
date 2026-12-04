@@ -121,7 +121,7 @@ test('a ROLLBACK queued behind a failing statement still ends the transaction', 
 
   // Ended: the next statement goes to the base connection, not the dead `Tx`.
   await adapterExecute(handle, 'select 1')
-  expect(execute).toHaveBeenCalledWith('select 1', [], { fullResult: true })
+  expect(execute).toHaveBeenCalledWith('select 1', null, { fullResult: true })
 })
 
 test('statements outside a transaction stay parallel', async () => {

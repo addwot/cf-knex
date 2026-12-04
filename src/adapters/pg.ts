@@ -1,4 +1,4 @@
-import { CfKnexError } from '../core/errors'
+import { CfKnexError, urlErrorReason } from '../core/errors'
 import type { Credentials, DriverAdapter, RawResult } from '../core/types'
 
 type PgClientShim = {
@@ -79,7 +79,13 @@ export function createPgAdapter(opts: PgAdapterOptions): DriverAdapter {
         throw CfKnexError.missingDriver('pg')
       }
       const PgClient = pgDefault.Client as unknown as new (config: unknown) => PgClientShim
-      const client = new PgClient(config)
+      let client: PgClientShim
+      try {
+        client = new PgClient(config)
+      } catch (err) {
+        const reason = urlErrorReason(err)
+        throw reason === undefined ? err : CfKnexError.invalidUrl('pg', reason)
+      }
       await client.connect()
       open.add(client)
       client.on('error', () => {})
@@ -127,7 +133,10 @@ export function createPgAdapter(opts: PgAdapterOptions): DriverAdapter {
           if ((err as { code?: string }).code !== '25P01') throw err
           nested = false
           await client.query('BEGIN')
-          await client.query(`SAVEPOINT ${marker}`)
+          await client.query(`SAVEPOINT ${marker}`).catch(async (savepointErr: unknown) => {
+            await client.query('ROLLBACK').catch(() => {})
+            throw savepointErr
+          })
         }
 
         let cursorOpen = false

@@ -5,12 +5,12 @@ import type { FullResult } from '@tidbcloud/serverless'
 type Isolation = 'READ COMMITTED' | 'REPEATABLE READ'
 
 type TidbConnection = {
-  execute(query: string, args: unknown[], options: { fullResult: true }): Promise<FullResult>
+  execute(query: string, args: null, options: { fullResult: true }): Promise<FullResult>
   begin(txOptions?: { isolation?: Isolation }): Promise<TidbTx>
 }
 
 type TidbTx = {
-  execute(query: string, args: unknown[], options: { fullResult: true }): Promise<FullResult>
+  execute(query: string, args: null, options: { fullResult: true }): Promise<FullResult>
   rollback(): Promise<unknown>
   conn?: { session?: string | null }
 }
@@ -44,7 +44,13 @@ export function resolveFetch(opts: TidbHttpAdapterOptions): typeof fetch {
   }
 }
 
-type TxState = { tx?: TidbTx; session?: string | null; pendingIsolation?: Isolation; tail?: Promise<void> }
+type TxState = {
+  tx?: TidbTx
+  session?: string | null
+  pendingIsolation?: Isolation
+  escaped?: boolean
+  tail?: Promise<void>
+}
 
 function enqueue<T>(state: TxState, job: () => Promise<T>): Promise<T> {
   const run = (state.tail ?? Promise.resolve()).then(job)
@@ -95,27 +101,31 @@ export function createTidbHttpAdapter(opts: TidbHttpAdapterOptions): DriverAdapt
       if (state?.tx) await state.tx.rollback().catch(() => {})
     },
 
-    async execute(handle, sql, bindings): Promise<RawResult> {
+    async execute(handle, statement, bindings): Promise<RawResult> {
       const conn = handle as TidbConnection
       const state = txStates.get(conn)
+      const sql = inlineBindings(statement, bindings)
+
+      if (state?.escaped) return refuseAfterEscape(txStates, conn, state, sql)
 
       if (state?.tx) {
         const { tx } = state
         return enqueue(state, async () => {
+          if (state.escaped) return refuseAfterEscape(txStates, conn, state, sql)
           if (COMMIT_STATEMENT.test(sql) || ROLLBACK_STATEMENT.test(sql)) {
             try {
-              const ended = toRawResult(await tx.execute(sql, bindings, { fullResult: true }))
+              const ended = toRawResult(await tx.execute(sql, null, { fullResult: true }))
               assertSameSession(state.session, tx, sql)
               return ended
             } finally {
               txStates.delete(conn)
             }
           }
-          const result = toRawResult(await tx.execute(sql, bindings, { fullResult: true }))
+          const result = toRawResult(await tx.execute(sql, null, { fullResult: true }))
           try {
             assertSameSession(state.session, tx, sql)
           } catch (err) {
-            txStates.delete(conn)
+            state.escaped = true
             throw err
           }
           return result
@@ -138,7 +148,7 @@ export function createTidbHttpAdapter(opts: TidbHttpAdapterOptions): DriverAdapt
 
       if (state) txStates.delete(conn)
 
-      const result: unknown = await conn.execute(sql, bindings, { fullResult: true })
+      const result: unknown = await conn.execute(sql, null, { fullResult: true })
       return toRawResult(result)
     },
 
@@ -187,6 +197,18 @@ const COMMIT_STATEMENT = /^COMMIT\s*;?\s*$/i
 const ROLLBACK_STATEMENT = /^ROLLBACK\s*;?\s*$/i
 const SET_TRANSACTION_STATEMENT = /^SET\s+TRANSACTION\s+(.+?)\s*;?\s*$/i
 
+function refuseAfterEscape(
+  txStates: WeakMap<TidbConnection, TxState>,
+  conn: TidbConnection,
+  state: TxState,
+  sql: string,
+): RawResult {
+  const ends = COMMIT_STATEMENT.test(sql) || ROLLBACK_STATEMENT.test(sql)
+  if (ends && txStates.get(conn) === state) txStates.delete(conn)
+  if (ROLLBACK_STATEMENT.test(sql)) return { rows: [] }
+  throw CfKnexError.transactionAlreadyEscaped()
+}
+
 function parseIsolationLevel(mode: string): Isolation {
   if (/READ\s+ONLY/i.test(mode)) {
     throw CfKnexError.unsupportedTransactionMode(
@@ -198,4 +220,89 @@ function parseIsolationLevel(mode: string): Isolation {
   throw CfKnexError.unsupportedTransactionMode(
     `isolation level '${mode.trim()}' is not supported by the tidb-http driver — only 'READ COMMITTED' and 'REPEATABLE READ' are.`,
   )
+}
+
+function inlineBindings(sql: string, bindings: readonly unknown[]): string {
+  if (bindings.length === 0) return sql
+  let out = ''
+  let from = 0
+  let next = 0
+  for (let i = 0; i < sql.length && next < bindings.length; i++) {
+    const skipTo = endOfQuotedOrComment(sql, i)
+    if (skipTo !== -1) {
+      i = skipTo - 1
+      continue
+    }
+    if (sql[i] !== '?') continue
+    out += sql.slice(from, i) + toSqlLiteral(bindings[next++])
+    from = i + 1
+  }
+  return out + sql.slice(from)
+}
+
+function endOfQuotedOrComment(sql: string, i: number): number {
+  const c = sql[i]
+  if (c === "'" || c === '"') return endOfString(sql, i + 1, c)
+  if (c === '`') return endOfIdentifier(sql, i + 1)
+  if (c === '#') return endOfLine(sql, i + 1)
+  if (c === '-' && sql[i + 1] === '-' && (i + 2 >= sql.length || /\s/.test(sql[i + 2] ?? ''))) return endOfLine(sql, i + 2)
+  if (c === '/' && sql[i + 1] === '*' && sql[i + 2] !== '!' && sql[i + 2] !== '+') {
+    const close = sql.indexOf('*/', i + 2)
+    return close === -1 ? sql.length : close + 2
+  }
+  return -1
+}
+
+function endOfString(sql: string, i: number, quote: string): number {
+  for (; i < sql.length; i++) {
+    if (sql[i] === '\\') i++
+    else if (sql[i] === quote) {
+      if (sql[i + 1] !== quote) return i + 1
+      i++
+    }
+  }
+  return sql.length
+}
+
+function endOfIdentifier(sql: string, i: number): number {
+  for (; i < sql.length; i++) {
+    if (sql[i] !== '`') continue
+    if (sql[i + 1] !== '`') return i + 1
+    i++
+  }
+  return sql.length
+}
+
+function endOfLine(sql: string, i: number): number {
+  const newline = sql.indexOf('\n', i)
+  return newline === -1 ? sql.length : newline + 1
+}
+
+function toSqlLiteral(value: unknown): string {
+  if (value === null || value === undefined) return 'null'
+  if (typeof value === 'number' || typeof value === 'bigint') return String(value)
+  if (typeof value === 'boolean') return value ? 'true' : 'false'
+  if (value instanceof Uint8Array) return `X'${[...value].map((byte) => byte.toString(16).padStart(2, '0')).join('')}'`
+  if (typeof value === 'string') return quoteString(value)
+  if (Array.isArray(value)) return value.map(toSqlLiteral).join(', ')
+  if (value instanceof Date) return quoteString(value.toISOString().replace('Z', ''))
+  return quoteString(String(value))
+}
+
+const STRING_ESCAPES: Record<string, string> = {
+  "'": "''",
+  '\\': '\\\\',
+  '"': '\\"',
+  '\0': '\\0',
+  '\b': '\\b',
+  '\n': '\\n',
+  '\r': '\\r',
+  '\t': '\\t',
+  '\x1a': '\\Z',
+}
+
+function quoteString(text: string): string {
+  let quoted = "'"
+  for (const c of text) quoted += STRING_ESCAPES[c] ?? c
+  return quoted + "'"
 }

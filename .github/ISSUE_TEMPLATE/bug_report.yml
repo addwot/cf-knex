@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Do not paste a connection string, password or auth token.** cf-knex redacts
-        credentials from its own error messages, but a driver error or a stack trace can
+        **Do not paste a connection string, password or auth token.** cf-knex keeps
+        credentials out of its own error messages, but a driver error or a stack trace can
         still carry one. Replace the host and credentials with `***` before posting.
 
   - type: dropdown

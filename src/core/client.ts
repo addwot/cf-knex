@@ -207,9 +207,10 @@ export function createKnexClient<TRecord extends {} = any, TResult = unknown[]>(
   adapter: DriverAdapter,
   knexOptions: Record<string, unknown> = {},
 ): DisposableKnex<TRecord, TResult> {
-  const { destroyTimeoutMs, ...clientOptions } = knexOptions as Record<string, unknown> & {
+  const { destroyTimeoutMs, ...rest } = knexOptions as Record<string, unknown> & {
     destroyTimeoutMs?: number
   }
+  const clientOptions = { compileSqlOnError: false, ...rest }
   const destroyBudgetMs =
     typeof destroyTimeoutMs === 'number' && Number.isFinite(destroyTimeoutMs) && destroyTimeoutMs > 0
       ? destroyTimeoutMs
