@@ -8,7 +8,7 @@ import { runConformanceSuite } from '../support/conformance'
 // `env.DB` only exists inside workerd (see this project's vitest.config.ts —
 // this file lives under test/unit, the `workers` project, specifically
 // because of that), backed by the real D1 implementation
-// `@cloudflare/vitest-pool-workers` wires up, not a hand-rolled stub.
+// `@cloudflare/vitest-plugin` wires up, not a hand-rolled stub.
 runConformanceSuite('d1', () => createKnexClient(createD1Adapter({ binding: env.DB })), {
   streaming: false,
   transactions: false,

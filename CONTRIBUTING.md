@@ -40,7 +40,7 @@ without them. You do not need a TiDB account to contribute.
 
 The directory is chosen by the *runtime a test needs*, not by what kind of test it is.
 
-- `test/unit/**` runs **inside workerd** via `@cloudflare/vitest-pool-workers`. D1's
+- `test/unit/**` runs **inside workerd** via `@cloudflare/vitest-plugin`. D1's
   conformance suite lives here despite being an integration test, because `env.DB` only
   exists in workerd.
 - `test/integration/**` runs in **plain Node**. `mysql2` and `pg` cannot be imported

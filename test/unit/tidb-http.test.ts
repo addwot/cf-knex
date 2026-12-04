@@ -87,7 +87,7 @@ test('throws CfKnexError.malformedResult when execute() resolves to null', async
 
 test('acquire() loads @tidbcloud/serverless and returns a usable handle inside workerd', async () => {
   // This is the only test in the suite that exercises the real dynamic
-  // `import('@tidbcloud/serverless')` inside vitest-pool-workers rather than
+  // `import('@tidbcloud/serverless')` inside vitest-plugin rather than
   // handing `execute()` a hand-made handle object -- it is the proof the
   // package (and its dynamic import) actually loads inside workerd at all,
   // which is this adapter's entire premise. `fetch` is stubbed rather than

@@ -45,7 +45,7 @@ body:
         - a deployed Worker (wrangler deploy)
         - wrangler dev --remote
         - wrangler dev (local)
-        - vitest with @cloudflare/vitest-pool-workers
+        - vitest with @cloudflare/vitest-plugin (formerly vitest-pool-workers)
         - plain Node
     validations:
       required: true

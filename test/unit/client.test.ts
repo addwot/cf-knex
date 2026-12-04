@@ -847,7 +847,7 @@ test('sqlite: Uint8Array/ArrayBuffer bindings pass through unconverted (accepted
 // substitutes a no-op for `Migrator`/`Seeder`, which makes `db.migrate`/
 // `db.seed` throw a bare `TypeError: Migrator is not a constructor` at
 // property-access time in a deployed Worker --
-// `@cloudflare/vitest-pool-workers` does not honour that field, so that
+// `@cloudflare/vitest-plugin` does not honour that field, so that
 // specific failure cannot be reproduced by calling `createKnexClient(...)`
 // in this repo. These tests drive the extracted function directly against a
 // plain object carrying the same accessor shape instead. (For the
