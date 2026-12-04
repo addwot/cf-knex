@@ -58,8 +58,7 @@ means six suites skipped wholesale.
 
 - `src/adapters/*` — one per driver: `d1`, `libsql`, `mysql2`, `pg`, `tidb-http`. Each is
   `type <Name>AdapterOptions` plus `create<Name>Adapter(opts): DriverAdapter`, nothing else.
-- `src/core/` — `client.ts` (Knex.js client + pool + streaming), `infer.ts` (URL → driver,
-  and `redact()`), `errors.ts` (`CfKnexError` and its closed `code` union), `response.ts`
+- `src/core/` — `client.ts` (Knex.js client + pool + streaming), `infer.ts` (URL → driver), `errors.ts` (`CfKnexError` and its closed `code` union), `response.ts`
   (the one place Knex.js's three response contracts live), `types.ts` (`DriverAdapter` and
   its contract), `disposable.ts` (the `await using` types).
 - `src/index.ts` — the barrel. `buildAdapter`'s switch references all five factories, so
@@ -82,12 +81,15 @@ by exact name — an ad-hoc `.env.bak-…` once sat untracked-but-unignored). gi
 the full history on every PR and gates merge, so a credential committed and then deleted
 still fails; it has to be scrubbed from history.
 
-**A secret must never reach an error message or a log.** `infer.ts` routes its throw paths
-through the module-private `redact()`. `redact()` is not exported: outside `infer.ts` the
-rule is met by keeping the secret out of the message entirely — `tidb-http.ts` names the
-*kind* of statement that failed and never the SQL, and never prints a session token. If
-new code genuinely needs the masking, export `redact()` deliberately rather than
-hand-rolling a second one.
+**A secret must never reach an error message or a log.** The rule is met by leaving the
+secret out of the message entirely, never by masking it: no masking rule catches every place
+a URL can hide a credential (userinfo with a raw `/`, a `#` fragment, a `jdbc:` prefix), and
+the `redact()` that tried was removed for exactly that. `infer.ts` names only the scheme; a
+driver that rejects a URL is rethrown as `CfKnexError.invalidUrl`, naming the driver and the
+reason but never the URL (mysql2 hangs the raw URL on Node's `err.input`, libsql puts it in
+its message); `tidb-http.ts` names the *kind* of statement that failed, never the SQL or a
+session token; and `createKnexClient` defaults Knex.js's `compileSqlOnError` to `false`, so
+bound values stay out of query errors unless a caller opts in.
 
 **Never assume library internals — read the installed source.** This project has been wrong
 about `@tidbcloud/serverless`'s transaction model, Knex.js's dialect hooks and changesets'
@@ -208,6 +210,12 @@ in a reply that is lost when the context ends.
   kept its usual timing, so the cluster was healthy and a single request simply never
   returned. `timeoutMs` both passes an `AbortSignal` *and* races it — passing alone only
   bounds a `fetch` that honours signals, and a caller's own wrapper need not.
+- **`@tidbcloud/serverless` must never be handed bindings.** Its `format()` replaces every
+  `?` in the statement with a blind regex, including one inside a quoted literal, so
+  `whereRaw("title <> 'why?'")` followed by `.where('author', v)` splices `v` out of its
+  quotes. `tidb-http.ts` inlines bindings itself with a quote- and comment-aware scan and
+  passes `null` args, which the driver's `args ? format(query, args) : query` skips. Quotes
+  are doubled rather than backslash-escaped so `NO_BACKSLASH_ESCAPES` cannot reopen them.
 - **TiDB Cloud Serverless shares one server-side session** across all stateless connections
   for a credential. `TIDB_URL_2` is a *second* cluster under different credentials, read
   only by the cross-credential isolation suite, which pins that the sharing stops at the

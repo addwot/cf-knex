@@ -7,7 +7,7 @@ test('requests fullResult and maps write metadata', async () => {
   const adapter = createTidbHttpAdapter({ url: 'mysql://u:p@x.tidbcloud.com:4000/db' })
   const raw = await adapter.execute({ execute }, 'insert into t values (?)', [1])
 
-  expect(execute).toHaveBeenCalledWith('insert into t values (?)', [1], { fullResult: true })
+  expect(execute).toHaveBeenCalledWith('insert into t values (1)', null, { fullResult: true })
   expect(raw.insertId).toBe(42)
   expect(raw.affectedRows).toBe(3)
 })

@@ -229,3 +229,17 @@ test('mysql2 empty-message errors with no driver fields are left alone', async (
   expect(err).toBe(original)
   expect((err as Error).message).toBe('')
 })
+
+test('a mysql2 url that does not parse raises INVALID_URL and the error object carries no part of it', async () => {
+  const adapter = createMysql2Adapter({ url: 'mysql://u:pSECRET@127.0.0.1:99999/db' })
+  const err = await adapter.acquire().catch((e: unknown) => e)
+  expect(err).toMatchObject({ name: 'CfKnexError', code: 'INVALID_URL' })
+  expect(JSON.stringify(err, Object.getOwnPropertyNames(err))).not.toMatch(/SECRET/)
+})
+
+test('a mysql2 url with broken percent-encoding raises INVALID_URL', async () => {
+  const adapter = createMysql2Adapter({ url: 'mysql://u:pSECRET%zz@127.0.0.1:3306/db' })
+  const err = await adapter.acquire().catch((e: unknown) => e)
+  expect(err).toMatchObject({ name: 'CfKnexError', code: 'INVALID_URL' })
+  expect(JSON.stringify(err, Object.getOwnPropertyNames(err))).not.toMatch(/SECRET/)
+})

@@ -34,7 +34,7 @@ test('once a transaction is open, an ordinary statement is forwarded to the Tx, 
   const { handle, execute, txExecute } = makeFakeHandle()
   await adapter.execute(handle, 'BEGIN;', [])
   await adapter.execute(handle, 'insert into t values (1)', [])
-  expect(txExecute).toHaveBeenCalledWith('insert into t values (1)', [], { fullResult: true })
+  expect(txExecute).toHaveBeenCalledWith('insert into t values (1)', null, { fullResult: true })
   expect(execute).not.toHaveBeenCalled()
 })
 
@@ -42,11 +42,11 @@ test('ROLLBACK TO SAVEPOINT x is forwarded to the Tx and does not end the transa
   const { handle, execute, txExecute } = makeFakeHandle()
   await adapter.execute(handle, 'BEGIN;', [])
   await adapter.execute(handle, 'ROLLBACK TO SAVEPOINT sp1', [])
-  expect(txExecute).toHaveBeenCalledWith('ROLLBACK TO SAVEPOINT sp1', [], { fullResult: true })
+  expect(txExecute).toHaveBeenCalledWith('ROLLBACK TO SAVEPOINT sp1', null, { fullResult: true })
   // Still open: the next statement reaches the Tx too, not a fresh
   // conn.execute() call (which would mean the transaction had ended).
   await adapter.execute(handle, 'select 1', [])
-  expect(txExecute).toHaveBeenLastCalledWith('select 1', [], { fullResult: true })
+  expect(txExecute).toHaveBeenLastCalledWith('select 1', null, { fullResult: true })
   expect(execute).not.toHaveBeenCalled()
 })
 
@@ -54,7 +54,7 @@ test('a bare ROLLBACK is forwarded to the Tx and ends the transaction', async ()
   const { handle, begin, txExecute } = makeFakeHandle()
   await adapter.execute(handle, 'BEGIN;', [])
   await adapter.execute(handle, 'ROLLBACK', [])
-  expect(txExecute).toHaveBeenCalledWith('ROLLBACK', [], { fullResult: true })
+  expect(txExecute).toHaveBeenCalledWith('ROLLBACK', null, { fullResult: true })
   // Ended: the next BEGIN opens a fresh transaction instead of being
   // forwarded to the now-stale Tx.
   await adapter.execute(handle, 'BEGIN;', [])
@@ -66,7 +66,7 @@ test('RELEASE SAVEPOINT x is forwarded to the Tx and does not end the transactio
   await adapter.execute(handle, 'BEGIN;', [])
   await adapter.execute(handle, 'RELEASE SAVEPOINT sp1;', [])
   await adapter.execute(handle, 'select 1', [])
-  expect(txExecute).toHaveBeenLastCalledWith('select 1', [], { fullResult: true })
+  expect(txExecute).toHaveBeenLastCalledWith('select 1', null, { fullResult: true })
   expect(execute).not.toHaveBeenCalled()
 })
 
@@ -74,9 +74,9 @@ test('COMMIT is forwarded to the Tx and ends the transaction', async () => {
   const { handle, execute, txExecute } = makeFakeHandle()
   await adapter.execute(handle, 'BEGIN;', [])
   await adapter.execute(handle, 'COMMIT;', [])
-  expect(txExecute).toHaveBeenCalledWith('COMMIT;', [], { fullResult: true })
+  expect(txExecute).toHaveBeenCalledWith('COMMIT;', null, { fullResult: true })
   await adapter.execute(handle, 'select 1', [])
-  expect(execute).toHaveBeenCalledWith('select 1', [], { fullResult: true })
+  expect(execute).toHaveBeenCalledWith('select 1', null, { fullResult: true })
 })
 
 test('a SET TRANSACTION ISOLATION LEVEL is remembered and applied to the next begin()', async () => {
@@ -126,7 +126,7 @@ test('release() rolls back and clears an abandoned open transaction', async () =
   // No longer treated as mid-transaction: a later statement on this handle
   // goes straight to the base connection again.
   await adapter.execute(handle, 'select 1', [])
-  expect(execute).toHaveBeenCalledWith('select 1', [], { fullResult: true })
+  expect(execute).toHaveBeenCalledWith('select 1', null, { fullResult: true })
 })
 
 test('release() swallows a failing rollback instead of rejecting', async () => {
@@ -226,25 +226,82 @@ test('a COMMIT whose session changed under it is reported rather than returned a
   expect(txExecute).toHaveBeenCalledTimes(2)
 })
 
-test('a detected escape ends the transaction on that handle rather than stranding it', async () => {
+async function escapeOnFirstStatement() {
+  const fake = makeSessionFakeHandle('session-1')
+  await adapter.execute(fake.handle, 'BEGIN;', [])
+  fake.txExecute.mockImplementationOnce(async () => {
+    fake.txConn.session = 'session-2'
+    return { rows: [], rowsAffected: null, lastInsertId: null }
+  })
+  await expect(adapter.execute(fake.handle, 'insert into t values (1)', [])).rejects.toMatchObject({
+    code: 'TRANSACTION_ESCAPED',
+  })
+  return fake
+}
+
+test('after an escape, a caught error cannot let the transaction carry on in autocommit', async () => {
+  const { handle, execute, txExecute } = await escapeOnFirstStatement()
+
+  await expect(adapter.execute(handle, 'update t set a = 1', [])).rejects.toMatchObject({ code: 'TRANSACTION_ESCAPED' })
+  expect(execute).not.toHaveBeenCalled()
+  expect(txExecute).toHaveBeenCalledTimes(1)
+})
+
+test('after an escape, COMMIT is refused rather than reported as success', async () => {
+  const { handle, execute } = await escapeOnFirstStatement()
+
+  await expect(adapter.execute(handle, 'COMMIT;', [])).rejects.toMatchObject({ code: 'TRANSACTION_ESCAPED' })
+  expect(execute).not.toHaveBeenCalled()
+})
+
+test('the refusal says the statement was not sent, not that it escaped', async () => {
+  const { handle } = await escapeOnFirstStatement()
+
+  const message = await adapter.execute(handle, 'update t set a = 1', []).catch((err: Error) => err.message)
+  expect(message).toContain('was not sent')
+  expect(message).not.toContain('was applied outside')
+})
+
+test('after an escape, ROLLBACK ends the transaction and the handle is usable again', async () => {
+  const { handle, execute, txExecute } = await escapeOnFirstStatement()
+
+  await expect(adapter.execute(handle, 'ROLLBACK', [])).resolves.toBeTruthy()
+  // The cleanup that follows must reach the server, and must not hang on the dead `Tx` — on a
+  // `pool: { max: 1 }` client it necessarily reuses this handle.
+  await adapter.execute(handle, 'drop table t', [])
+  expect(execute).toHaveBeenCalledWith('drop table t', null, { fullResult: true })
+  expect(txExecute).toHaveBeenCalledTimes(1)
+})
+
+test('after an escape and a refused COMMIT, the handle is usable again', async () => {
+  const { handle, execute } = await escapeOnFirstStatement()
+
+  await adapter.execute(handle, 'COMMIT', []).catch(() => {})
+  await adapter.execute(handle, 'select 1', [])
+  expect(execute).toHaveBeenCalledWith('select 1', null, { fullResult: true })
+})
+
+test('statements already queued behind the escaping one are refused, not run in autocommit', async () => {
   const { handle, execute, txExecute, txConn } = makeSessionFakeHandle('session-1')
   await adapter.execute(handle, 'BEGIN;', [])
   txExecute.mockImplementationOnce(async () => {
     txConn.session = 'session-2'
     return { rows: [], rowsAffected: null, lastInsertId: null }
   })
-  await expect(adapter.execute(handle, 'insert into t values (1)', [])).rejects.toMatchObject({
-    code: 'TRANSACTION_ESCAPED',
-  })
 
-  // The transaction is gone server-side, so the handle must stop routing
-  // through the dead `Tx`. Left set, the caller's own cleanup goes to a
-  // transaction that no longer exists — and on a `pool: { max: 1 }` client,
-  // where cleanup necessarily reuses this handle, that hangs instead of
-  // surfacing the escape.
-  await adapter.execute(handle, 'drop table t', [])
-  expect(execute).toHaveBeenCalledWith('drop table t', [], { fullResult: true })
+  const [first, second, commit] = await Promise.allSettled([
+    adapter.execute(handle, 'insert into t values (1)', []),
+    adapter.execute(handle, 'insert into t values (2)', []),
+    adapter.execute(handle, 'COMMIT', []),
+  ])
+  expect(first).toMatchObject({ status: 'rejected', reason: { code: 'TRANSACTION_ESCAPED' } })
+  expect(second).toMatchObject({ status: 'rejected', reason: { code: 'TRANSACTION_ESCAPED' } })
+  expect(commit).toMatchObject({ status: 'rejected', reason: { code: 'TRANSACTION_ESCAPED' } })
   expect(txExecute).toHaveBeenCalledTimes(1)
+  expect(execute).not.toHaveBeenCalled()
+
+  await adapter.execute(handle, 'select 1', [])
+  expect(execute).toHaveBeenCalledWith('select 1', null, { fullResult: true })
 })
 
 test('the escape report names the statement kind but never the statement itself', async () => {

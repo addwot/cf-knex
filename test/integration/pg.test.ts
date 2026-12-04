@@ -207,3 +207,10 @@ if (process.env.POSTGRES_URL) {
 } else {
   skip('pg (via Hyperdrive-shaped config)', 'POSTGRES_URL')
 }
+
+test('a pg url that does not parse raises INVALID_URL and the error object carries no part of it', async () => {
+  const adapter = createPgAdapter({ url: 'postgres://u:pSECRET@127.0.0.1:99999/db' })
+  const err = await adapter.acquire().catch((e: unknown) => e)
+  expect(err).toMatchObject({ name: 'CfKnexError', code: 'INVALID_URL' })
+  expect(JSON.stringify(err, Object.getOwnPropertyNames(err))).not.toMatch(/SECRET/)
+})

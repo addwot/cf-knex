@@ -311,3 +311,16 @@ test('the read-only mode still reaches the BEGIN that immediately follows it', a
 
   expect(transaction).toHaveBeenCalledWith('read')
 })
+
+test.each([
+  ['a token in the fragment', 'libsql://db.example#SECRET'],
+  ['an unknown tls value', 'libsql://db.example?tls=SECRET'],
+  ['an unknown query parameter', 'libsql://db.example?SECRET=1'],
+])('a libsql url with %s raises INVALID_URL without echoing it', async (_name, url) => {
+  const adapter = createLibsqlAdapter({ url, authToken: 'tokSECRET' })
+  const err = await adapter.acquire().catch((e: unknown) => e)
+  expect(err).toBeInstanceOf(CfKnexError)
+  expect((err as CfKnexError).code).toBe('INVALID_URL')
+  expect((err as Error).message).not.toMatch(/SECRET/)
+  expect(JSON.stringify(err, Object.getOwnPropertyNames(err))).not.toMatch(/SECRET/)
+})

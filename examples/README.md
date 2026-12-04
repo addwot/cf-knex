@@ -474,23 +474,34 @@ try {
 | `NO_CONNECTION` | No connection field was supplied |
 | `AMBIGUOUS_CONNECTION` | More than one connection field was supplied |
 | `UNKNOWN_DRIVER` | The driver could not be inferred from the config |
+| `INVALID_ENGINE` | `engine` is missing or is not `'mysql'`, `'postgres'` or `'sqlite'` |
 | `INVALID_ENGINE_DRIVER` | The driver is not valid for the given engine |
+| `INVALID_URL` | The driver rejected the connection URL; the message names why, never the URL |
 | `MISSING_DRIVER` | The driver's peer package is not installed |
 | `UNSUPPORTED_CAPABILITY` | The driver cannot do this; the message names the alternative |
 | `UNSUPPORTED_TRANSACTION_MODE` | An isolation level or read-only mode this driver cannot honour |
 | `COMMIT_SILENTLY_ROLLED_BACK` | A `COMMIT` was executed as a `ROLLBACK` |
-| `TRANSACTION_ESCAPED` | A statement ran outside its transaction, where `ROLLBACK` cannot undo it (TiDB Cloud Serverless HTTP) |
+| `TRANSACTION_ESCAPED` | A statement ran outside its transaction, where `ROLLBACK` cannot undo it; every later statement and `COMMIT` is refused until you roll back (TiDB Cloud Serverless HTTP) |
 | `REQUEST_TIMEOUT` | A request exceeded the `timeoutMs` you set and was aborted; the server may still apply it (TiDB Cloud Serverless HTTP) |
 | `MALFORMED_DRIVER_RESULT` | The driver returned a shape cf-knex could not read |
 | `INCOMPATIBLE_KNEX` | The installed Knex.js does not expose what cf-knex needs |
 
-Where cf-knex puts a connection URL into one of its own messages, credentials are stripped
-first — both places a secret rides in a URL, and every query value rather than only the
-ones whose names look like credentials:
+**No message cf-knex raises repeats a connection URL.** A URL can carry a password in its
+userinfo, a token in a query parameter or a fragment, and no masking rule catches every
+shape, so cf-knex names only the scheme or the driver and leaves the URL out:
 
 ```
-cannot infer a driver from url 'oracle://***@host/db' — set driver explicitly
-cannot infer a driver from url 'https://db.turso.io/?authToken=***' — set driver explicitly
+cannot infer a driver from a 'oracle://' url — set driver explicitly
+the libsql driver rejected the connection URL (URL_PARAM_NOT_SUPPORTED). The URL is not repeated here because it can carry credentials; …
+```
+
+**Bound values are left out of query errors too.** cf-knex sets Knex.js's
+`compileSqlOnError` to `false`, so a failed query's message carries the SQL with its `?`
+placeholders rather than the values — a password being stored or a token being looked up
+never lands in a log through an error. To get the values back while debugging, opt in:
+
+```ts
+createClient({ url: env.DATABASE_URL, knex: { compileSqlOnError: true } })
 ```
 
 ## Tested against

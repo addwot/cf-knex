@@ -629,6 +629,33 @@ if (process.env.TIDB_URL) {
       await db.destroy()
     }
   })
+
+  test('a literal ? in the SQL cannot pull a bound value out of its quotes', async () => {
+    const db = createKnexClient(createTidbHttpAdapter({ url, timeoutMs: STALL_BUDGET_MS }))
+    try {
+      const attack = "x' OR 1=1 -- "
+      const [rows] = (await db.raw("SELECT 'why\\?' AS q, ? AS v", [attack])) as [Array<{ q: unknown; v: unknown }>, unknown[]]
+      expect(rows).toEqual([{ q: 'why?', v: attack }])
+    } finally {
+      await db.destroy()
+    }
+  })
+
+  test('awkward strings and bytes survive the adapter inlining them, byte for byte', async () => {
+    const db = createKnexClient(createTidbHttpAdapter({ url, timeoutMs: STALL_BUDGET_MS }))
+    try {
+      const text = 'a\'b"c\\d\ne\rf\tg\x1ah\bi\0j — ☃ \\\' --'
+      const [rows] = (await db.raw('SELECT ? AS t, HEX(?) AS h, HEX(?) AS e, ? AS n', [
+        text,
+        new Uint8Array([0, 171, 255]),
+        new Uint8Array([]),
+        null,
+      ])) as [Array<{ t: unknown; h: unknown; e: unknown; n: unknown }>, unknown[]]
+      expect(rows).toEqual([{ t: text, h: '00ABFF', e: '', n: null }])
+    } finally {
+      await db.destroy()
+    }
+  })
 } else {
   skip('tidb-http (TiDB Cloud Serverless)', 'TIDB_URL')
 }

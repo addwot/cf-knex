@@ -13,7 +13,7 @@ as strings on most backends, `insertId` is a bigint on TiDB, and a backend that 
 something raises a typed `CfKnexError` rather than pretending it can.
 
 **Never paste a connection string, password or auth token into an issue.** cf-knex
-redacts credentials from its own error messages, but a driver's error or a stack trace can
+keeps credentials out of its own error messages, but a driver's error or a stack trace can
 still carry one. Replace them with `***`. For a security vulnerability, use [private
 reporting](https://github.com/addwot/cf-knex/security/advisories/new) instead of a public
 issue.
@@ -54,8 +54,10 @@ why the guide's compatibility notes can be trusted: each one has a test behind i
 
 - **`type`, not `interface`.** eslint enforces this. The only exemption is
   `test/env.d.ts`, which needs declaration merging.
-- **Redact before logging.** Any URL that can reach an error message or a log goes
-  through `redact()` in `src/core/infer.ts` first.
+- **Never put a URL, a SQL string or a bound value in an error message.** Name the
+  scheme, the driver or the kind of statement instead. Masking is not enough — a URL hides
+  credentials in too many places — so a driver error that may carry one is rethrown as
+  `CfKnexError.invalidUrl`.
 - **No credentials in a committed file, ever.** `.gitignore` covers `.env*` by prefix.
   gitleaks scans the whole history on every pull request and blocks the merge, so a
   credential committed and then removed still fails — it has to be scrubbed from history.

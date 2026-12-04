@@ -972,3 +972,20 @@ test('hardenMigrationAccessors: the message does not attribute the failure to wh
   expect(() => target.migrate).toThrowError(CfKnexError)
   expect(() => target.migrate).not.toThrowError(/sqlite3/)
 })
+
+test('a failed query names its SQL but not its bound values', async () => {
+  const { adapter } = createFakeAdapter({ dialect: 'mysql', failExecute: () => new Error('boom') })
+  const db = createKnexClient(adapter)
+  const message = await db('sessions').where('token', 'tokSECRET').catch((err: Error) => err.message)
+  expect(message).toContain('select * from `sessions` where `token` = ?')
+  expect(message).not.toMatch(/SECRET/)
+  await db.destroy()
+})
+
+test('compileSqlOnError: true opts back in to bound values in error messages', async () => {
+  const { adapter } = createFakeAdapter({ dialect: 'mysql', failExecute: () => new Error('boom') })
+  const db = createKnexClient(adapter, { compileSqlOnError: true })
+  const message = await db('sessions').where('token', 'tokSECRET').catch((err: Error) => err.message)
+  expect(message).toContain("'tokSECRET'")
+  await db.destroy()
+})
